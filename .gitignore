@@ -1,0 +1,5 @@
+*.csv
+*_手机版.html
+_test_preview*.html
+__pycache__/
+run.log
