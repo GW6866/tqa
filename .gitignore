@@ -1,0 +1,6 @@
+*.csv
+*_手机版.html
+_test_preview*.html
+__pycache__/
+run.log
+海龟10-55突破看板.html

@@ -1,0 +1,66 @@
+name: 海龟看板每日更新
+
+on:
+  schedule:
+    # UTC 12:20 = 北京时间 20:20，交易日收盘后
+    - cron: "20 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: turtle-daily
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: 取出仓库
+        uses: actions/checkout@v4
+
+      - name: 装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 装依赖
+        run: pip install --quiet pypinyin
+
+      - name: 数据源连通性自检
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 \
+            -H "Referer: https://finance.sina.com.cn/" \
+            "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?page=1&num=5&sort=symbol&asc=1&node=hs_a" || echo "000")
+          echo "新浪行情接口 HTTP=$code"
+          if [ "$code" != "200" ]; then
+            echo "::warning::新浪接口在这个 runner 上返回 $code，若后面拿不到数据，需要在 workflow 里换数据源"
+          fi
+
+      - name: 生成看板
+        env:
+          TURTLE_OUT: ${{ github.workspace }}
+          TURTLE_WEB: "1"
+          TURTLE_WORKERS: "16"
+          TURTLE_HIST: "1"
+        run: |
+          python main_turtle.py
+
+      - name: 整理发布目录
+        run: |
+          mv -f "海龟10-55突破看板.html" index.html
+          ls -lh index.html
+          mkdir -p history
+          ls history | tail -3
+          touch .nojekyll
+
+      - name: 发布（重写成单次提交，控制仓库体积）
+        run: |
+          git config user.name "turtle-bot"
+          git config user.email "turtle-bot@users.noreply.github.com"
+          git checkout --orphan fresh_build
+          git add -A
+          git commit -q -m "看板更新 $(date -u '+%Y-%m-%d %H:%M UTC')"
+          git push -f origin fresh_build:main
